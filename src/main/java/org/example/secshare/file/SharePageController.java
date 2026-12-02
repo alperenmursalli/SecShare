@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.util.HtmlUtils;
 
 /**
  * Server-rendered landing page for the short public share URL {@code /s/<token>}.
@@ -26,49 +27,68 @@ public class SharePageController {
         this.fileShareService = fileShareService;
     }
 
+    /**
+     * Strict Content-Security-Policy for this page. {@code script-src 'self'} (with no
+     * {@code 'unsafe-inline'}) means an injected inline handler such as {@code <img onerror=...>}
+     * cannot execute even if a future change reintroduces an encoding gap. The page is written
+     * with an external script only, so it keeps working under this policy. {@code img-src 'self'
+     * data:} and {@code object-src 'none'} close off other common injection sinks.
+     */
+    private static final String CSP =
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                    + "img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
     @GetMapping(value = "/s/{token}", produces = MediaType.TEXT_HTML_VALUE)
     public ResponseEntity<String> page(@PathVariable("token") String token) {
         PublicShareMetaResponse meta;
         try {
             meta = fileShareService.getPublicMeta(token);
         } catch (ResponseStatusException e) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .contentType(MediaType.TEXT_HTML)
-                    .body(unavailablePage("This link does not exist."));
+            return html(HttpStatus.NOT_FOUND, unavailablePage("This link does not exist."));
         }
         if (!meta.available()) {
-            return ResponseEntity.ok()
-                    .contentType(MediaType.TEXT_HTML)
-                    .body(unavailablePage("This link has expired or is no longer available."));
+            return html(HttpStatus.OK, unavailablePage("This link has expired or is no longer available."));
         }
 
-        return ResponseEntity.ok()
+        return html(HttpStatus.OK, filePage(token, meta));
+    }
+
+    /** Every response from this page carries the CSP and nosniff headers (defense in depth). */
+    private ResponseEntity<String> html(HttpStatus status, String body) {
+        return ResponseEntity.status(status)
                 .contentType(MediaType.TEXT_HTML)
-                .body(filePage(token, meta));
+                .header("Content-Security-Policy", CSP)
+                .header("X-Content-Type-Options", "nosniff")
+                .body(body);
     }
 
     private String filePage(String token, PublicShareMetaResponse meta) {
-        String fileName = meta.fileName();
+        // Context-aware output encoding. The file name and content type are attacker-controlled
+        // (the uploader picks them), so every spot they land in is encoded for its context:
+        //   - HTML text context  -> <title>, <h1>, the meta line
+        //   - HTML attribute      -> og:title content, the data-token attribute
+        // HtmlUtils.htmlEscape escapes & < > " ' which is correct for both an element body and a
+        // double-quoted attribute value. The file name is never placed in a JS/URL context.
+        String safeName = HtmlUtils.htmlEscape(meta.fileName());
+        String safeToken = HtmlUtils.htmlEscape(token);
         String metaLine = formatSize(meta.sizeBytes())
-                + (meta.contentType() != null ? " · " + meta.contentType() : "");
+                + (meta.contentType() != null ? " · " + HtmlUtils.htmlEscape(meta.contentType()) : "");
 
-        // The file name is placed straight into the HTML (page title, OpenGraph preview,
-        // and the heading) so the preview matches what the owner uploaded.
         return "<!DOCTYPE html>\n"
                 + "<html lang=\"en\">\n<head>\n"
                 + "<meta charset=\"UTF-8\">\n"
                 + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n"
-                + "<title>SecShare — " + fileName + "</title>\n"
-                + "<meta property=\"og:title\" content=\"" + fileName + "\">\n"
+                + "<title>SecShare — " + safeName + "</title>\n"
+                + "<meta property=\"og:title\" content=\"" + safeName + "\">\n"
                 + "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\">\n"
                 + STYLE
                 + "</head>\n"
-                + "<body data-token=\"" + token + "\" data-needs-password=\"" + meta.needsPassword() + "\">\n"
+                + "<body data-token=\"" + safeToken + "\" data-needs-password=\"" + meta.needsPassword() + "\">\n"
                 + "<div class=\"card\">\n"
                 + "  <div class=\"brand\">SecShare</div>\n"
                 + "  <div class=\"body\">\n"
                 + "    <div class=\"file-icon\">📄</div>\n"
-                + "    <h1 id=\"fileName\">" + fileName + "</h1>\n"
+                + "    <h1 id=\"fileName\">" + safeName + "</h1>\n"
                 + "    <div class=\"sub\">" + metaLine + "</div>\n"
                 + "    <div class=\"field" + (meta.needsPassword() ? "" : " hidden") + "\" id=\"pwField\">\n"
                 + "      <label for=\"password\">This file is password protected</label>\n"

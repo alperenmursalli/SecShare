@@ -918,7 +918,9 @@
             upload: '/api/files/upload',
         };
 
-        let token = localStorage.getItem('secshare_token') || '';
+        // The session is carried by the HttpOnly `access_token` cookie, not by JavaScript.
+        // We keep no token in localStorage, so a successful XSS cannot read the session.
+        let loggedIn = false;
         let selectedFile = null;
         let currentFiles = [];
         let isAdmin = false;
@@ -934,7 +936,7 @@
             if (memberSince != null) {
                 document.getElementById('statSince').textContent = memberSince ? fmtDate(memberSince) : '—';
             }
-            if (!token) return;
+            if (!loggedIn) return;
             if (!document.getElementById('dashboard').classList.contains('hidden')) {
                 loadFiles();
                 loadSharedWithMe();
@@ -946,7 +948,9 @@
             }
         };
 
-        function authHeaders() { return { 'Authorization': 'Bearer ' + token }; }
+        // Auth travels in the HttpOnly `access_token` cookie, sent automatically on same-origin
+        // requests. Nothing is added here, so the token is never exposed to JavaScript.
+        function authHeaders() { return {}; }
 
         function showMsg(id, text, ok) {
             const el = document.getElementById(id);
@@ -1048,9 +1052,7 @@
                     body: JSON.stringify({ email, password })
                 });
                 if (res.ok) {
-                    const data = await res.json();
-                    token = data.accessToken;
-                    localStorage.setItem('secshare_token', token);
+                    // The server set the HttpOnly auth cookie; no token handling in JS.
                     await enterApp();
                 } else if (res.status === 401) {
                     showMsg('loginMsg', t('jsInvalidCreds'), false);
@@ -1062,11 +1064,12 @@
             } finally { busy('loginBtn', false); }
         }
 
-        function logout() {
-            token = '';
+        async function logout() {
+            // Ask the server to expire the HttpOnly cookie (JS cannot clear it itself).
+            try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (e) {}
+            loggedIn = false;
             selectedFile = null;
             isAdmin = false;
-            localStorage.removeItem('secshare_token');
             document.getElementById('userChip').classList.add('hidden');
             document.getElementById('dashboard').classList.add('hidden');
             document.getElementById('adminPanel').classList.add('hidden');
@@ -1082,14 +1085,14 @@
                 if (!res.ok) throw new Error('unauthorized');
                 me = await res.json();
             } catch (e) {
-                token = '';
-                localStorage.removeItem('secshare_token');
+                loggedIn = false;
                 document.getElementById('landing').classList.remove('hidden');
                 document.getElementById('dashboard').classList.add('hidden');
                 document.getElementById('userChip').classList.add('hidden');
                 return;
             }
 
+            loggedIn = true;
             document.getElementById('navAvatar').textContent = (me.email || '?').charAt(0);
             document.getElementById('navEmail').textContent = me.email;
             document.getElementById('userChip').classList.remove('hidden');
@@ -1662,7 +1665,8 @@
         dz.addEventListener('drop', e => { if (e.dataTransfer.files.length) chooseFile(e.dataTransfer.files[0]); });
 
         I18N.apply();
-        if (token) enterApp();
+        // Probe the session: /api/auth/me succeeds only if the HttpOnly cookie is present & valid.
+        enterApp();
     </script>
 </body>
 </html>

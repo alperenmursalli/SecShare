@@ -31,7 +31,7 @@ public class SecurityConfig {
 
                 .authorizeHttpRequests(auth -> auth
                     .requestMatchers("/health", "/healthz").permitAll()
-                    .requestMatchers("/api/auth/register", "/api/auth/login", "/api/auth/verify").permitAll()
+                    .requestMatchers("/api/auth/register", "/api/auth/login", "/api/auth/verify", "/api/auth/logout").permitAll()
                     .requestMatchers("/api/info").permitAll()
                     .requestMatchers("/api/public/shares/**").permitAll()
                     .requestMatchers("/", "/index.html", "/guide.html", "/share.html").permitAll()

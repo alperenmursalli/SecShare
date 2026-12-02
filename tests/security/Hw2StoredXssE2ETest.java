@@ -127,6 +127,15 @@ class Hw2StoredXssE2ETest extends AbstractE2ETest {
         assertThat(setCookie).contains("access_token");
         assertThat(setCookie.toLowerCase()).contains("httponly");
         assertThat(setCookie.toLowerCase()).contains("samesite");
+
+        // And the cookie must actually authenticate: sending it back (as a browser would) reaches
+        // a protected endpoint. This proves the defense is functional, not just a header.
+        HttpHeaders withCookie = new HttpHeaders();
+        withCookie.add(HttpHeaders.COOKIE, setCookie.split(";", 2)[0]);
+        ResponseEntity<Map> me = rest.exchange(
+                url("/api/auth/me"), HttpMethod.GET, new HttpEntity<>(withCookie), Map.class);
+        assertThat(me.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(me.getBody()).containsEntry("email", email);
     }
 
     @Test
