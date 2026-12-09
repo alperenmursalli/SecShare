@@ -68,7 +68,6 @@ public class DownloadAuditService {
 
     @Transactional(readOnly = true)
     public List<DownloadAuditResponse> listForFile(UUID fileId, UserPrincipal principal) {
-        fileService.getOwnedFileOrThrow(fileId, principal); // enforces ownership
         return auditRepository
                 .findByFileIdOrderByCreatedAtDesc(fileId, PageRequest.of(0, HISTORY_LIMIT))
                 .stream()

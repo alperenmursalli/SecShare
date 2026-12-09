@@ -2,8 +2,9 @@ name: security
 
 # Runs the automated security / exploit tests on every push and PR. Each homework's exploit
 # test must be green at its hwN-fixed tag:
-#   HW1 — Hw1SqlInjectionE2ETest (SQL injection)
-#   HW2 — Hw2StoredXssE2ETest    (stored XSS / output handling)
+#   HW1 — Hw1SqlInjectionE2ETest        (SQL injection)
+#   HW2 — Hw2StoredXssE2ETest           (stored XSS / output handling)
+#   HW3 — Hw3AccessControlAuthE2ETest   (broken access control & authentication)
 on:
   push:
     branches: [ main ]
@@ -27,4 +28,4 @@ jobs:
 
       # Testcontainers needs a Docker daemon; ubuntu-latest ships one pre-installed.
       - name: Run security tests
-        run: ./mvnw -B test -Dtest=Hw1SqlInjectionE2ETest,Hw2StoredXssE2ETest
+        run: ./mvnw -B test -Dtest=Hw1SqlInjectionE2ETest,Hw2StoredXssE2ETest,Hw3AccessControlAuthE2ETest
