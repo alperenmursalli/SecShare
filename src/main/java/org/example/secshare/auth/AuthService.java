@@ -5,6 +5,7 @@ import org.example.secshare.auth.dto.LoginRequest;
 import org.example.secshare.auth.dto.AuthResponse;
 import org.example.secshare.auth.dto.MeResponse;
 import org.example.secshare.auth.security.UserPrincipal;
+import org.example.secshare.config.HttpRequestUtils;
 import org.example.secshare.mail.EmailOutboxService;
 import org.example.secshare.user.User;
 import org.example.secshare.user.UserRepository;
@@ -33,6 +34,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final EmailOutboxService emailOutboxService;
+    private final LoginRateLimiter loginRateLimiter;
 
     private final SecureRandom secureRandom = new SecureRandom();
     private final Base64.Encoder tokenEncoder = Base64.getUrlEncoder().withoutPadding();
@@ -40,11 +42,13 @@ public class AuthService {
     public AuthService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
                        JwtService jwtService,
-                       EmailOutboxService emailOutboxService) {
+                       EmailOutboxService emailOutboxService,
+                       LoginRateLimiter loginRateLimiter) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.emailOutboxService = emailOutboxService;
+        this.loginRateLimiter = loginRateLimiter;
     }
 
     public void register(RegisterRequest request) {
@@ -132,12 +136,20 @@ public class AuthService {
 
     public AuthResponse login(LoginRequest request) {
 
-        User user = userRepository.findByEmailIgnoreCase(request.email())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        String ip = HttpRequestUtils.clientIp();
 
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        // Throttle before touching credentials: a locked-out pair is rejected with 429 even if the
+        // guess would have been correct, so unlimited brute force / credential stuffing is stopped.
+        loginRateLimiter.checkAllowed(request.email(), ip);
+
+        User user = userRepository.findByEmailIgnoreCase(request.email()).orElse(null);
+
+        if (user == null || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            loginRateLimiter.recordFailure(request.email(), ip);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }
+
+        loginRateLimiter.recordSuccess(request.email(), ip);
 
         String token = jwtService.generateToken(
                 user.getId(),
