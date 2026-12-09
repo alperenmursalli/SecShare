@@ -23,13 +23,24 @@ public class JwtService {
     private final long expirationMinutes;
 
     public JwtService(
-            @Value("${app.jwt.secret}") String secretBase64,
+            @Value("${app.jwt.secret:}") String secretBase64,
             @Value("${app.jwt.expiration-minutes}") long expirationMinutes
     ) {
-        byte[] secretBytes = Decoders.BASE64.decode(secretBase64);
+        if (secretBase64 == null || secretBase64.isBlank()) {
+            throw new IllegalStateException(
+                    "JWT_SECRET is not set. Provide a base64-encoded secret of at least 32 bytes "
+                            + "(e.g. `openssl rand -base64 32`); there is intentionally no default.");
+        }
+
+        byte[] secretBytes;
+        try {
+            secretBytes = Decoders.BASE64.decode(secretBase64);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("JWT_SECRET must be valid base64.", e);
+        }
 
         if (secretBytes.length < 32) {
-            throw new IllegalArgumentException("JWT secret must be at least 32 bytes (base64-decoded).");
+            throw new IllegalStateException("JWT secret must be at least 32 bytes (base64-decoded).");
         }
 
         this.key = Keys.hmacShaKeyFor(secretBytes);

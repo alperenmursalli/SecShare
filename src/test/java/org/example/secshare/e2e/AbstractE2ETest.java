@@ -48,8 +48,18 @@ public abstract class AbstractE2ETest {
         }
     }
 
+    /** A throwaway JWT secret generated per test run — the app has no built-in default. */
+    static final String TEST_JWT_SECRET;
+
+    static {
+        byte[] secret = new byte[32];
+        new java.security.SecureRandom().nextBytes(secret);
+        TEST_JWT_SECRET = java.util.Base64.getEncoder().encodeToString(secret);
+    }
+
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
+        registry.add("app.jwt.secret", () -> TEST_JWT_SECRET);
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
