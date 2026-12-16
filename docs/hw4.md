@@ -81,7 +81,10 @@ The test asserts the **safe behaviour**, so the *same* test flips across the two
   empty, so there is no key to forge with, and the well-known-key guard passes.
 
 At `hw4-fixed`, gitleaks reports `no leaks found` (exit 0) and the full `security` workflow is green.
-CI run: _(fill in the green Actions run URL for the `hw4-fixed` commit after push)_
+CI run: https://github.com/alperenmursalli/SecShare/actions/runs/49760003675
+
+For contrast, the `hw4-vulnerable` run is **red**: the `secret-scan` job fails with `leaks found: 1`
+and `Hw4SecretLeakTest` fails — i.e. the pipeline catches the deliberately leaked key.
 
 ## 7. Residual risk
 - The old key `8Rh4LEDM…` remains in git history at `hw4-vulnerable`; rotation (not deletion) is the
