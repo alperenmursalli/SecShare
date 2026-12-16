@@ -51,19 +51,21 @@ jobs:
           semgrep scan --config p/java --config p/secrets --metrics=off
 
   # ---- Dependency audit: scan Maven dependencies for known CVEs. Reports; does not gate. ----
+  # Trivy is installed via its official script (more robust in CI than the composite action) and
+  # run with --exit-code 0 so findings are reported without failing the build. continue-on-error
+  # keeps a transient DB-download hiccup from ever breaking the overall workflow.
   dependency-audit:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - name: Trivy dependency scan
-        uses: aquasecurity/trivy-action@v0.33.1
-        with:
-          scan-type: fs
-          scan-ref: .
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          exit-code: '0'
+      - name: Install Trivy
+        run: |
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
+            | sudo sh -s -- -b /usr/local/bin v0.65.0
+          trivy --version
+      - name: Trivy dependency scan (report-only)
+        run: trivy fs --scanners vuln --severity HIGH,CRITICAL --exit-code 0 --no-progress .
 
   # ---- Exploit / regression tests from every homework. ----
   security-tests:
