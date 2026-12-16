@@ -1,0 +1,30 @@
+title = "SecShare gitleaks config"
+
+# Start from gitleaks' built-in ruleset (AWS keys, private keys, generic high-entropy secrets, ...)
+# and add one rule tuned to how this project wires secrets: an env-var placeholder that still
+# ships a hard-coded literal default, e.g. app.jwt.secret=${JWT_SECRET:<base64>}.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "hardcoded-env-default-secret"
+description = "Secret/password/key property with a committed literal default instead of an empty ${VAR:}"
+# Matches ${VAR:<non-empty base64-ish literal>}; at hw4-fixed the default is empty (${JWT_SECRET:}),
+# so this does not fire.
+regex = '''(?i)(secret|password|api[_-]?key|token)\s*=\s*\$\{[A-Z0-9_]+:[A-Za-z0-9+/]{20,}={0,2}\}'''
+keywords = ["secret", "password", "apikey", "api_key", "api-key", "token"]
+
+[allowlist]
+description = "Non-secret placeholders, documentation and build output"
+paths = [
+    '''\.env\.example$''',      # ships intentional change-me placeholders, no real secret
+    '''\.gitleaks\.toml$''',    # this config (contains the rule text, not a secret)
+    '''docs/hw4\.md$''',        # HW4 write-up references a truncated key prefix only
+    '''^target/''',             # compiled build output, not source
+]
+# Obvious placeholder values that are not real secrets.
+regexes = [
+    '''change-me[-a-z]*''',
+    '''your-16-char-app-password''',
+    '''eyJhbGciOi\.\.\.''',     # truncated example JWT in the user guide, not a real token
+]

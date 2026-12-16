@@ -1,10 +1,14 @@
 name: security
 
-# Runs the automated security / exploit tests on every push and PR. Each homework's exploit
-# test must be green at its hwN-fixed tag:
-#   HW1 — Hw1SqlInjectionE2ETest        (SQL injection)
-#   HW2 — Hw2StoredXssE2ETest           (stored XSS / output handling)
-#   HW3 — Hw3AccessControlAuthE2ETest   (broken access control & authentication)
+# HW4 — secure pipeline & secrets. One workflow, four gates:
+#   secret-scan       gitleaks        — fails if a secret is committed to the tree (the HW4 star)
+#   sast              Semgrep         — Java + secrets static analysis (reports; non-blocking)
+#   dependency-audit  Trivy           — vulnerable-dependency scan of the Maven project (reports)
+#   security-tests    JUnit exploits  — HW1-HW4 regression/exploit tests
+#     HW1 — Hw1SqlInjectionE2ETest        (SQL injection)
+#     HW2 — Hw2StoredXssE2ETest           (stored XSS / output handling)
+#     HW3 — Hw3AccessControlAuthE2ETest   (broken access control & authentication)
+#     HW4 — Hw4SecretLeakTest             (leaked JWT signing key -> token forgery)
 on:
   push:
     branches: [ main ]
@@ -14,6 +18,54 @@ on:
   workflow_dispatch:
 
 jobs:
+  # ---- Secret scanning: this is the gate that catches the deliberately leaked JWT key. ----
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install gitleaks
+        run: |
+          VERSION=8.21.2
+          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" \
+            | tar -xz gitleaks
+          sudo mv gitleaks /usr/local/bin/
+
+      # --no-git scans the checked-out working tree (what would actually ship), not history.
+      # Exit code 1 when a secret is found => this job is RED at hw4-vulnerable, GREEN at hw4-fixed.
+      - name: Scan for committed secrets
+        run: gitleaks detect --no-git --source . --config .gitleaks.toml --redact --verbose --exit-code 1
+
+  # ---- SAST: static analysis. Reports findings but does not gate (avoids false-positive reds). ----
+  sast:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run Semgrep
+        run: |
+          pip install --quiet semgrep
+          semgrep scan --config p/java --config p/secrets --metrics=off
+
+  # ---- Dependency audit: scan Maven dependencies for known CVEs. Reports; does not gate. ----
+  dependency-audit:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy dependency scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: '0'
+
+  # ---- Exploit / regression tests from every homework. ----
   security-tests:
     runs-on: ubuntu-latest
     steps:
@@ -28,4 +80,4 @@ jobs:
 
       # Testcontainers needs a Docker daemon; ubuntu-latest ships one pre-installed.
       - name: Run security tests
-        run: ./mvnw -B test -Dtest=Hw1SqlInjectionE2ETest,Hw2StoredXssE2ETest,Hw3AccessControlAuthE2ETest
+        run: ./mvnw -B test -Dtest=Hw1SqlInjectionE2ETest,Hw2StoredXssE2ETest,Hw3AccessControlAuthE2ETest,Hw4SecretLeakTest
