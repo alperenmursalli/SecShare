@@ -59,6 +59,16 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      # Resolve dependencies into ~/.m2 first so Trivy reads POMs from the local cache instead of
+      # hammering Maven Central (which 429s the shared runner IP) during the scan.
+      - name: Populate local Maven cache
+        run: ./mvnw -B -q -DskipTests dependency:go-offline
       - name: Install Trivy (official apt repo — avoids GitHub release rate limits)
         run: |
           sudo apt-get update
@@ -70,8 +80,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y trivy
           trivy --version
+      # --offline-scan: never reach out to remote Maven repos; resolve from the cache populated above.
       - name: Trivy dependency scan (report-only)
-        run: trivy fs --scanners vuln --severity HIGH,CRITICAL --exit-code 0 --no-progress .
+        run: trivy fs --scanners vuln --severity HIGH,CRITICAL --exit-code 0 --offline-scan --no-progress .
 
   # ---- Exploit / regression tests from every homework. ----
   security-tests:
